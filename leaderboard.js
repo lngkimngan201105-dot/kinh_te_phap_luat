@@ -125,6 +125,7 @@ window.LEADERBOARD_ENGINE = (() => {
       mastered: Number(entry.mastered) || 0,
       bestSurvival: Number(entry.bestSurvival) || 0,
       bestExam: Number(entry.bestExam) || 0,
+      sessionsCount: Number(entry.sessionsCount) || 0,
       updatedAt: Date.now(),
       isBot: false,
     };
@@ -188,6 +189,14 @@ window.LEADERBOARD_ENGINE = (() => {
     return Object.values(loadLocalDirectory()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   }
 
+  function removeLocalProfile(uid) {
+    const dir = loadLocalDirectory();
+    if (dir[uid]) {
+      delete dir[uid];
+      saveLocalDirectory(dir);
+    }
+  }
+
   return {
     AVATARS,
     generateAnonIdentity,
@@ -196,6 +205,7 @@ window.LEADERBOARD_ENGINE = (() => {
     syncUserEntry,
     fetchRankings,
     getLocalProfilesList,
+    removeLocalProfile,
     isCloudMode: () => cloudReady,
     getCloudUid: () => cloudAuthUid,
   };

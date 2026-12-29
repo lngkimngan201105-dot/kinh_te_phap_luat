@@ -37,6 +37,7 @@
         </button>
 
         <button class="icon-btn" id="btn-leaderboard-nav" title="Bảng Xếp Hạng ẩn danh">🏆</button>
+        <button class="icon-btn" id="btn-history-nav" title="Lịch sử bài đã làm của tài khoản">📜</button>
         <button class="icon-btn" id="btn-tips-nav" title="Mẹo làm trắc nghiệm & Thần chú ghi nhớ">💡</button>
         <button class="icon-btn" id="btn-mindmap-nav" title="Sơ đồ hình ảnh 6 chương">🗺️</button>
         <button class="icon-btn" id="btn-bank-nav" title="Sổ tay tra cứu 300 câu">📚</button>
@@ -81,8 +82,9 @@
             <h1>Học nhanh — Nhớ sâu<br/>Kinh tế Chính trị Mác - Lênin</h1>
             <div class="hero-quick-pills">
               <button class="hero-pill-btn" id="btn-open-leaderboard">🏆 Bảng Xếp Hạng</button>
-              <button class="hero-pill-btn hero-pill-ghost" id="btn-open-tips">💡 Mẹo thi & Thần chú</button>
-              <button class="hero-pill-btn hero-pill-ghost" id="btn-open-mindmap">🗺️ Sơ đồ 6 Chương</button>
+              <button class="hero-pill-btn hero-pill-ghost" id="btn-open-history">📜 Bài đã làm (<span id="hero-sessions-count">0</span>)</button>
+              <button class="hero-pill-btn hero-pill-ghost" id="btn-open-tips">💡 Mẹo thi</button>
+              <button class="hero-pill-btn hero-pill-ghost" id="btn-open-mindmap">🗺️ Sơ đồ</button>
               <button class="hero-pill-btn hero-pill-ghost" id="btn-open-bank-hero">📚 Tra cứu</button>
             </div>
           </div>
@@ -410,6 +412,28 @@
       </div>
     </section>
 
+    <!-- ==================== VIEW: ACCOUNT SESSION HISTORY ==================== -->
+    <section id="view-history" class="view">
+      <div class="panel-card">
+        <div class="panel-header">
+          <button class="back-btn" data-go="home">← Trang chủ</button>
+          <h2>📜 Bài Đã Làm Của Tài Khoản</h2>
+          <button class="secondary-btn sm-btn" id="btn-hist-switch-acc">🎭 Đổi tài khoản</button>
+        </div>
+
+        <div class="lb-my-banner" id="hist-account-banner"></div>
+
+        <div class="mm-tabs" id="hist-tabs">
+          <button class="mm-tab active" data-htab="all">Tất cả</button>
+          <button class="mm-tab" data-htab="exam">📝 Thi thử</button>
+          <button class="mm-tab" data-htab="practice">⚡ Luyện tập</button>
+          <button class="mm-tab" data-htab="survival">🔥 Sinh tồn</button>
+        </div>
+
+        <div class="history-list" id="history-list"></div>
+      </div>
+    </section>
+
     <!-- ==================== VIEW: LEADERBOARD ==================== -->
     <section id="view-leaderboard" class="view">
       <div class="panel-card">
@@ -554,8 +578,9 @@
           <div class="avatar-grid" id="prof-avatar-grid"></div>
         </div>
 
-        <div class="setup-footer" style="margin-top:14px">
-          <button class="primary-btn" id="btn-save-profile" style="width:100%">💾 Lưu hồ sơ ẩn danh</button>
+        <div class="setup-footer" style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button class="secondary-btn" id="btn-prof-open-history">📜 Bài đã làm</button>
+          <button class="primary-btn" id="btn-save-profile">💾 Lưu hồ sơ</button>
         </div>
 
         <hr class="divider" />

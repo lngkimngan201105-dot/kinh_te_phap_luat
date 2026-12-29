@@ -33,6 +33,7 @@
       totalCorrect: 0,
       progress: {}, // qid -> { correct: 0, wrong: 0, streak: 0, mastered: bool, needsReview: bool }
       bookmarks: {}, // qid -> true
+      sessions: [], // per-account saved completed tests/practice runs
       settings: {
         theme: 'dark',
         sound: true,
@@ -68,9 +69,11 @@
             settings: { ...def.settings, ...(parsed.settings || {}) },
             progress: parsed.progress || {},
             bookmarks: parsed.bookmarks || {},
+            sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
           };
           localStorage.setItem(ACTIVE_UID_KEY, migrated.profile.uid);
           localStorage.setItem(storageKeyFor(migrated.profile.uid), JSON.stringify(migrated));
+          localStorage.removeItem(STORAGE_KEY);
           return migrated;
         }
       }
@@ -91,6 +94,7 @@
         settings: { ...def.settings, ...(parsed.settings || {}) },
         progress: parsed.progress || {},
         bookmarks: parsed.bookmarks || {},
+        sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       };
     } catch {
       return defaultState();
@@ -116,6 +120,7 @@
       mastered: countMastered(),
       bestSurvival: state.bestSurvival,
       bestExam: state.bestExam || 0,
+      sessionsCount: (state.sessions || []).length,
     });
   }
 
@@ -125,12 +130,23 @@
         localStorage.setItem(ACTIVE_UID_KEY, state.profile.uid);
         localStorage.setItem(storageKeyFor(state.profile.uid), JSON.stringify(state));
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
       console.warn('Could not save state', e);
     }
     updateTopbarHUD();
     syncProfileToLeaderboard();
+  }
+
+  function recordAccountSession(record) {
+    if (!Array.isArray(state.sessions)) state.sessions = [];
+    state.sessions.unshift({
+      id: 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+      accountUid: state.profile.uid,
+      timestamp: Date.now(),
+      ...record,
+    });
+    if (state.sessions.length > 60) state.sessions = state.sessions.slice(0, 60);
+    saveState();
   }
 
   function getQProg(qid) {
@@ -362,6 +378,7 @@
     $('#hud-xp-fill').style.width = `${r.pct}%`;
     if ($('#hero-anon-avatar')) $('#hero-anon-avatar').textContent = prof.avatar;
     if ($('#hero-anon-name')) $('#hero-anon-name').textContent = prof.nickname;
+    if ($('#hero-sessions-count')) $('#hero-sessions-count').textContent = (state.sessions || []).length;
   }
 
   // ==================== HOME DASHBOARD ====================
@@ -1019,6 +1036,25 @@
     const firstTryCorrect = playState.history.filter((h) => h.isCorrect).length;
     const acc = total ? Math.round((firstTryCorrect / total) * 100) : 0;
 
+    // Save completed session strictly under the current anonymous account
+    if (total > 0) {
+      recordAccountSession({
+        type: isSurv ? 'survival' : 'practice',
+        title: playState.label || (isSurv ? '🔥 Sinh Tồn Tốc Độ' : '⚡ Luyện tập'),
+        correct: firstTryCorrect,
+        total,
+        accuracy: acc,
+        maxCombo: playState.maxCombo,
+        survivalScore: isSurv ? playState.survivalScore : 0,
+        xpEarned: playState.sessionXP,
+        items: playState.history.map((h) => ({
+          qid: h.q.id,
+          userOrigIdx: h.userOrigIdx,
+          isCorrect: h.isCorrect,
+        })),
+      });
+    }
+
     if (acc >= 75 || (isSurv && playState.survivalScore >= 800)) {
       SFX.victory();
       launchConfetti();
@@ -1277,7 +1313,24 @@
     const usedStr = `${Math.floor(usedSec / 60)}p ${usedSec % 60}s`;
     const earnedXp = correct * 12;
     addXP(earnedXp);
-    saveState();
+
+    // Save this completed mock exam strictly under the active anonymous account
+    recordAccountSession({
+      type: 'exam',
+      title: `📝 Đề Thi Thử ${total} câu`,
+      correct,
+      total,
+      accuracy: total ? Math.round((correct / total) * 100) : 0,
+      score10: numScore,
+      grade,
+      durationSec: usedSec,
+      xpEarned: earnedXp,
+      items: reviewItems.map((r) => ({
+        qid: r.q.id,
+        userOrigIdx: r.userOrigIdx,
+        isCorrect: r.isCorrect,
+      })),
+    });
 
     if (numScore >= 8.0) {
       SFX.victory();
@@ -1525,26 +1578,207 @@
     const profiles = LB.getLocalProfilesList();
     $('#prof-switch-list').innerHTML = profiles.map((p) => {
       const isActive = p.uid === state.profile.uid;
+      const sCount = p.sessionsCount || 0;
       return `
-        <button type="button" class="prof-switch-item ${isActive ? 'active' : ''}" data-switch-uid="${p.uid}">
-          <span>${p.avatar} <strong>${escapeHtml(p.nickname)}</strong></span>
-          <span style="color:var(--text-muted);font-size:12px">${p.xp} XP ${isActive ? '• Đang dùng' : '→ Chọn'}</span>
-        </button>
+        <div class="prof-switch-row">
+          <button type="button" class="prof-switch-item ${isActive ? 'active' : ''}" data-switch-uid="${p.uid}">
+            <span>${p.avatar} <strong>${escapeHtml(p.nickname)}</strong></span>
+            <span style="color:var(--text-muted);font-size:11.5px">${sCount} bài • ${p.xp} XP ${isActive ? '✓' : '→'}</span>
+          </button>
+          ${!isActive ? `<button type="button" class="prof-del-btn" data-del-uid="${p.uid}" title="Xóa tài khoản này khỏi máy">🗑️</button>` : ''}
+        </div>
       `;
     }).join('');
     $$('[data-switch-uid]').forEach((b) => {
       b.onclick = () => {
         const uid = b.dataset.switchUid;
         if (uid === state.profile.uid) return;
+        stopAllTimers();
         state = loadState(uid);
         localStorage.setItem(ACTIVE_UID_KEY, uid);
         applyTheme();
         updateTopbarHUD();
-        renderHome();
         closeProfileModal();
+        if (currentView === 'history') renderHistory();
+        else if (currentView === 'leaderboard') renderLeaderboard();
+        else if (currentView === 'bank') renderBank();
+        else if (currentView === 'flashcard') buildFlashcardDeck();
+        else showView('home');
         showToast(`🎭 Đã chuyển sang tài khoản: ${state.profile.avatar} ${state.profile.nickname}`);
       };
     });
+    $$('[data-del-uid]').forEach((b) => {
+      b.onclick = () => {
+        const uid = b.dataset.delUid;
+        if (!confirm('Xóa hoàn toàn tài khoản ẩn danh này và lịch sử bài làm của nó trên máy này?')) return;
+        localStorage.removeItem(storageKeyFor(uid));
+        LB.removeLocalProfile(uid);
+        renderProfileSwitchList();
+        if (currentView === 'leaderboard') renderLeaderboard();
+        showToast('🗑️ Đã xóa tài khoản ẩn danh phụ.');
+      };
+    });
+  }
+
+  // ==================== PER-ACCOUNT SAVED SESSION HISTORY ====================
+  let activeHistTab = 'all';
+
+  function formatDateTime(ts) {
+    const d = new Date(ts || Date.now());
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm} • ${hh}:${mi}`;
+  }
+
+  function openHistory(tab = 'all') {
+    activeHistTab = tab;
+    showView('history');
+    renderHistory();
+  }
+
+  function renderHistory() {
+    $$('[data-htab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.htab === activeHistTab);
+      b.onclick = () => {
+        activeHistTab = b.dataset.htab;
+        renderHistory();
+      };
+    });
+
+    const prof = state.profile;
+    const allSessions = (state.sessions || []).filter((s) => !s.accountUid || s.accountUid === prof.uid);
+    const filtered = activeHistTab === 'all' ? allSessions : allSessions.filter((s) => s.type === activeHistTab);
+
+    $('#hist-account-banner').innerHTML = `
+      <div class="lb-my-left">
+        <span style="font-size:32px">${prof.avatar}</span>
+        <div>
+          <strong style="font-size:15px">${escapeHtml(prof.nickname)} <span class="lb-me-tag">#${prof.code}</span></strong>
+          <div style="font-size:12px;color:var(--text-muted)">Chỉ hiển thị riêng các bài đã làm của tài khoản này • Đã thuộc ${countMastered()}/300 câu</div>
+        </div>
+      </div>
+      <div class="lb-my-score">${allSessions.length} bài đã lưu</div>
+    `;
+
+    if (filtered.length === 0) {
+      $('#history-list').innerHTML = `
+        <div style="text-align:center;padding:34px 16px;color:var(--text-muted)">
+          <div style="font-size:38px;margin-bottom:8px">📜</div>
+          <strong>Tài khoản ${escapeHtml(prof.nickname)} chưa có bài làm nào ở mục này.</strong>
+          <p style="font-size:13px;margin:6px 0 16px">Hoàn thành 1 lượt Chinh phục, Sinh tồn hoặc Thi thử để hệ thống tự động lưu lại theo đúng tài khoản của bạn!</p>
+          <button class="primary-btn sm-btn" id="btn-hist-start-now">⚡ Làm bài ngay</button>
+        </div>
+      `;
+      if ($('#btn-hist-start-now')) $('#btn-hist-start-now').onclick = () => openPracticeSetup('all');
+      return;
+    }
+
+    const typeLabels = {
+      exam: { text: '📝 Thi thử', cls: 'q-pill-emerald' },
+      practice: { text: '⚡ Luyện tập', cls: 'q-pill-chapter' },
+      survival: { text: '🔥 Sinh tồn', cls: 'q-pill-retry' },
+    };
+
+    $('#history-list').innerHTML = filtered.map((s) => {
+      const tl = typeLabels[s.type] || typeLabels.practice;
+      const wrongCount = (s.items || []).filter((i) => !i.isCorrect).length;
+      const mainScore = s.type === 'exam'
+        ? `${Number(s.score10 || 0).toFixed(2)}/10`
+        : s.type === 'survival'
+        ? `${Number(s.survivalScore || 0).toLocaleString()}đ`
+        : `${s.accuracy}%`;
+      const subScore = s.type === 'exam'
+        ? `Xếp loại ${s.grade || ''} • ${s.correct}/${s.total}`
+        : `${s.correct}/${s.total} đúng • +${s.xpEarned || 0} XP`;
+      const durTxt = s.durationSec ? ` • ⏱️ ${Math.floor(s.durationSec / 60)}p ${s.durationSec % 60}s` : '';
+
+      return `
+        <div class="history-card">
+          <div class="hist-left">
+            <div class="hist-meta">
+              <span class="q-pill ${tl.cls}">${tl.text}</span>
+              <span class="hist-date">🕒 ${formatDateTime(s.timestamp)}${durTxt}</span>
+            </div>
+            <div class="hist-title">${escapeHtml(s.title)}</div>
+            <div class="hist-sub">Đúng ${s.correct}/${s.total} câu (${s.accuracy}%)${wrongCount > 0 ? ` • ${wrongCount} câu sai` : ' • Hoàn hảo!'}</div>
+          </div>
+          <div class="hist-right">
+            <div class="hist-score-badge">
+              <strong>${mainScore}</strong>
+              <small>${subScore}</small>
+            </div>
+            <div class="hist-actions">
+              <button class="secondary-btn sm-btn" data-hist-view="${s.id}">👁️ Xem lại</button>
+              ${wrongCount > 0 ? `<button class="primary-btn sm-btn" data-hist-retry="${s.id}">🎯 Ôn ${wrongCount} câu sai</button>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    $$('[data-hist-view]').forEach((b) => {
+      b.onclick = () => {
+        const sess = allSessions.find((x) => x.id === b.dataset.histView);
+        if (sess) openSavedSessionReview(sess);
+      };
+    });
+    $$('[data-hist-retry]').forEach((b) => {
+      b.onclick = () => {
+        const sess = allSessions.find((x) => x.id === b.dataset.histRetry);
+        if (!sess) return;
+        const qMap = new Map(QUESTIONS.map((q) => [q.id, q]));
+        const wrongQs = (sess.items || []).filter((i) => !i.isCorrect).map((i) => qMap.get(i.qid)).filter(Boolean);
+        if (wrongQs.length > 0) {
+          startPlaySession({ mode: 'practice', label: `🎯 Ôn câu sai (${sess.title})`, questions: shuffle(wrongQs) });
+        }
+      };
+    });
+  }
+
+  function openSavedSessionReview(sess) {
+    const qMap = new Map(QUESTIONS.map((q) => [q.id, q]));
+    const resolvedItems = (sess.items || [])
+      .map((it) => {
+        const q = qMap.get(it.qid);
+        return q ? { q, userOrigIdx: it.userOrigIdx, isCorrect: it.isCorrect } : null;
+      })
+      .filter(Boolean);
+
+    $('#result-emoji').textContent = sess.type === 'exam' ? '📝' : sess.type === 'survival' ? '🔥' : '⚡';
+    $('#result-title').textContent = `Xem lại: ${sess.title}`;
+    $('#result-subtitle').textContent = `Tài khoản: ${state.profile.avatar} ${state.profile.nickname} • Làm lúc ${formatDateTime(sess.timestamp)}`;
+
+    $('#result-stats-grid').innerHTML = sess.type === 'exam'
+      ? `
+        <div class="result-stat"><strong style="color:var(--emerald)">${Number(sess.score10 || 0).toFixed(2)}</strong><span>Điểm hệ 10 (${sess.grade || ''})</span></div>
+        <div class="result-stat"><strong style="color:#818cf8">${sess.correct}/${sess.total}</strong><span>Số câu đúng</span></div>
+        <div class="result-stat"><strong style="color:var(--amber)">${sess.accuracy}%</strong><span>Độ chính xác</span></div>
+        <div class="result-stat"><strong style="color:var(--cyan)">+${sess.xpEarned || 0}</strong><span>XP nhận được</span></div>
+      `
+      : `
+        <div class="result-stat"><strong style="color:var(--emerald)">${sess.correct}/${sess.total}</strong><span>Số câu đúng</span></div>
+        <div class="result-stat"><strong style="color:#818cf8">${sess.accuracy}%</strong><span>Độ chính xác</span></div>
+        <div class="result-stat"><strong style="color:var(--amber)">${sess.type === 'survival' ? (sess.survivalScore || 0).toLocaleString() : 'x' + (sess.maxCombo || 0)}</strong><span>${sess.type === 'survival' ? 'Điểm Sinh tồn' : 'Combo tối đa'}</span></div>
+        <div class="result-stat"><strong style="color:var(--cyan)">+${sess.xpEarned || 0}</strong><span>XP nhận được</span></div>
+      `;
+
+    $('#result-chapter-breakdown').classList.add('hidden');
+    const wrongQs = resolvedItems.filter((r) => !r.isCorrect).map((r) => r.q);
+    $('#result-actions').innerHTML = `
+      <button class="secondary-btn" id="res-back-history">← Quay lại Lịch sử bài làm</button>
+      ${wrongQs.length > 0 ? `<button class="primary-btn" id="res-hist-retry">🎯 Ôn lại ${wrongQs.length} câu sai của bài này</button>` : ''}
+      <button class="secondary-btn" id="res-hist-home">🏠 Trang chủ</button>
+    `;
+    $('#res-back-history').onclick = () => openHistory(activeHistTab);
+    if ($('#res-hist-retry')) {
+      $('#res-hist-retry').onclick = () => startPlaySession({ mode: 'practice', label: `🎯 Ôn câu sai (${sess.title})`, questions: shuffle(wrongQs) });
+    }
+    $('#res-hist-home').onclick = () => showView('home');
+
+    renderResultReview(resolvedItems);
+    showView('result');
   }
 
   function openLeaderboard(tab = 'xp') {
@@ -2056,19 +2290,27 @@
       showToast(`✅ Đã cập nhật hồ sơ: ${state.profile.avatar} ${state.profile.nickname}`);
     };
     $('#btn-new-anon-account').onclick = () => {
-      if (!confirm('Tạo một tài khoản ẩn danh mới hoàn toàn (0 XP) để người khác cùng chơi trên máy này? Tài khoản hiện tại vẫn được lưu lại để chuyển đổi bất cứ lúc nào.')) return;
+      if (!confirm('Tạo một tài khoản ẩn danh mới hoàn toàn (0 XP, chưa có bài làm) để người khác cùng chơi trên máy này? Tài khoản hiện tại vẫn được giữ nguyên.')) return;
+      stopAllTimers();
       const keepTheme = state.settings.theme;
       state = defaultState();
       state.settings.theme = keepTheme;
       saveState();
       applyTheme();
-      renderHome();
+      showView('home');
       openProfileModal();
       showToast(`🎭 Đã tạo tài khoản ẩn danh mới: ${state.profile.avatar} ${state.profile.nickname}`);
+    };
+    $('#btn-prof-open-history').onclick = () => {
+      closeProfileModal();
+      openHistory('all');
     };
 
     $('#btn-leaderboard-nav').onclick = () => openLeaderboard('xp');
     $('#btn-open-leaderboard').onclick = () => openLeaderboard('xp');
+    $('#btn-history-nav').onclick = () => openHistory('all');
+    $('#btn-open-history').onclick = () => openHistory('all');
+    $('#btn-hist-switch-acc').onclick = openProfileModal;
     $('#lb-show-bots').onchange = () => renderLeaderboard();
     $('#btn-tips-nav').onclick = () => openTips('mnemonics');
     $('#btn-open-tips').onclick = () => openTips('mnemonics');
@@ -2233,9 +2475,12 @@
         try {
           const parsed = JSON.parse(reader.result);
           if (!parsed || typeof parsed !== 'object') throw new Error('Invalid');
+          const importedProfile = parsed.profile && parsed.profile.uid ? parsed.profile : state.profile;
           state = {
-            ...defaultState(),
+            ...defaultState(importedProfile),
             ...parsed,
+            profile: importedProfile,
+            sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
             settings: { ...defaultState().settings, ...(parsed.settings || {}) },
           };
           saveState();

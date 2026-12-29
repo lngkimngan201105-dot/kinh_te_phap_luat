@@ -1898,6 +1898,72 @@ kbd {
   .lb-podium { grid-template-columns: 1fr; }
   .podium-slot.rank-1, .podium-slot.rank-2, .podium-slot.rank-3 { order: unset; }
 }
+
+/* ==================== ACCOUNT SESSION HISTORY ==================== */
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.history-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  transition: var(--transition);
+}
+.history-card:hover { border-color: var(--border-strong); }
+.hist-left { flex: 1 1 260px; }
+.hist-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+}
+.hist-date { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.hist-title { font-size: 15px; font-weight: 800; margin-bottom: 4px; }
+.hist-sub { font-size: 12.5px; color: var(--text-muted); }
+.hist-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.hist-score-badge {
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  text-align: center;
+  min-width: 92px;
+}
+.hist-score-badge strong { display: block; font-size: 17px; font-weight: 800; color: var(--emerald); }
+.hist-score-badge small { font-size: 11px; color: var(--text-muted); }
+.hist-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.prof-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.prof-switch-row .prof-switch-item { flex: 1; }
+.prof-del-btn {
+  width: 34px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(244, 63, 94, 0.3);
+  color: var(--rose);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.prof-del-btn:hover { background: rgba(244, 63, 94, 0.24); }
 .diagram-title {
   font-size: 13px;
   font-weight: 800;
