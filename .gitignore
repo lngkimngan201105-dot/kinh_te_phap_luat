@@ -1,0 +1,4 @@
+# Keep original PDF source files local only
+*.pdf
+.DS_Store
+Thumbs.db
