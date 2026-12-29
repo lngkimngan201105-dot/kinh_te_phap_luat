@@ -4,7 +4,9 @@
   const QUESTIONS = window.QUESTIONS_DATA || [];
   const CHAPTERS = window.CHAPTERS_DATA || [];
   const VISUALS = window.VISUALS_DATA || { chapters: {}, diagrams: {}, matchDiagramForQuestion: () => null };
+  const LB = window.LEADERBOARD_ENGINE;
   const STORAGE_KEY = 'ktct_mastery_v1';
+  const ACTIVE_UID_KEY = 'ktct_active_uid_v1';
   const LETTERS = ['A', 'B', 'C', 'D'];
 
   const RANKS = [
@@ -17,10 +19,15 @@
   ];
 
   // ==================== DEFAULT STATE & PERSISTENCE ====================
-  function defaultState() {
+  function defaultState(profileOverride = null) {
+    const profile = profileOverride || (LB ? LB.generateAnonIdentity() : {
+      uid: 'anon_local', code: 'KT-1000', nickname: 'Học Giả Ẩn Danh', avatar: '🦊', createdAt: Date.now(),
+    });
     return {
+      profile,
       xp: 0,
       bestSurvival: 0,
+      bestExam: 0,
       bestCombo: 0,
       totalAnswered: 0,
       totalCorrect: 0,
@@ -37,17 +44,51 @@
     };
   }
 
+  function storageKeyFor(uid) {
+    return uid ? `${STORAGE_KEY}_${uid}` : STORAGE_KEY;
+  }
+
   let state = loadState();
 
-  function loadState() {
+  function loadState(targetUid = null) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return defaultState();
+      let uid = targetUid || localStorage.getItem(ACTIVE_UID_KEY);
+      let raw = uid ? localStorage.getItem(storageKeyFor(uid)) : null;
+
+      // Seamless migration from legacy single-user key
+      if (!raw && !targetUid) {
+        const legacy = localStorage.getItem(STORAGE_KEY);
+        if (legacy) {
+          const parsed = JSON.parse(legacy);
+          const def = defaultState(parsed.profile || null);
+          const migrated = {
+            ...def,
+            ...parsed,
+            profile: parsed.profile || def.profile,
+            settings: { ...def.settings, ...(parsed.settings || {}) },
+            progress: parsed.progress || {},
+            bookmarks: parsed.bookmarks || {},
+          };
+          localStorage.setItem(ACTIVE_UID_KEY, migrated.profile.uid);
+          localStorage.setItem(storageKeyFor(migrated.profile.uid), JSON.stringify(migrated));
+          return migrated;
+        }
+      }
+
+      if (!raw) {
+        const fresh = defaultState();
+        localStorage.setItem(ACTIVE_UID_KEY, fresh.profile.uid);
+        localStorage.setItem(storageKeyFor(fresh.profile.uid), JSON.stringify(fresh));
+        return fresh;
+      }
+
       const parsed = JSON.parse(raw);
+      const def = defaultState(parsed.profile || null);
       return {
-        ...defaultState(),
+        ...def,
         ...parsed,
-        settings: { ...defaultState().settings, ...(parsed.settings || {}) },
+        profile: parsed.profile || def.profile,
+        settings: { ...def.settings, ...(parsed.settings || {}) },
         progress: parsed.progress || {},
         bookmarks: parsed.bookmarks || {},
       };
@@ -56,13 +97,40 @@
     }
   }
 
+  function countMastered() {
+    let m = 0;
+    for (const q of QUESTIONS) {
+      if (getQStatus(q.id) === 'mastered') m++;
+    }
+    return m;
+  }
+
+  function syncProfileToLeaderboard() {
+    if (!LB || !state.profile) return;
+    LB.syncUserEntry({
+      uid: state.profile.uid,
+      code: state.profile.code,
+      nickname: state.profile.nickname,
+      avatar: state.profile.avatar,
+      xp: state.xp,
+      mastered: countMastered(),
+      bestSurvival: state.bestSurvival,
+      bestExam: state.bestExam || 0,
+    });
+  }
+
   function saveState() {
     try {
+      if (state.profile && state.profile.uid) {
+        localStorage.setItem(ACTIVE_UID_KEY, state.profile.uid);
+        localStorage.setItem(storageKeyFor(state.profile.uid), JSON.stringify(state));
+      }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
       console.warn('Could not save state', e);
     }
     updateTopbarHUD();
+    syncProfileToLeaderboard();
   }
 
   function getQProg(qid) {
@@ -287,10 +355,13 @@
 
   function updateTopbarHUD() {
     const r = getRank(state.xp);
-    $('#hud-rank-icon').textContent = r.icon;
-    $('#hud-rank-name').textContent = r.name;
+    const prof = state.profile || { avatar: '🦊', nickname: 'Ẩn danh' };
+    $('#hud-rank-icon').textContent = prof.avatar || r.icon;
+    $('#hud-rank-name').textContent = prof.nickname.length > 16 ? prof.nickname.slice(0, 15) + '…' : prof.nickname;
     $('#hud-xp').textContent = `${state.xp.toLocaleString()} XP`;
     $('#hud-xp-fill').style.width = `${r.pct}%`;
+    if ($('#hero-anon-avatar')) $('#hero-anon-avatar').textContent = prof.avatar;
+    if ($('#hero-anon-name')) $('#hero-anon-name').textContent = prof.nickname;
   }
 
   // ==================== HOME DASHBOARD ====================
@@ -984,6 +1055,7 @@
     const wrongItems = playState.history.filter((h) => !h.isCorrect).map((h) => h.q);
     $('#result-actions').innerHTML = `
       ${wrongItems.length > 0 ? `<button class="primary-btn" id="res-retry-wrong">🎯 Luyện lại ${wrongItems.length} câu vừa sai</button>` : ''}
+      <button class="secondary-btn" id="res-open-lb">🏆 Xem Bảng Xếp Hạng</button>
       <button class="secondary-btn" id="res-play-again">🔄 Chơi lại lượt mới</button>
       <button class="secondary-btn" id="res-go-home">🏠 Về trang chủ</button>
     `;
@@ -995,6 +1067,7 @@
         questions: shuffle(wrongItems),
       });
     }
+    $('#res-open-lb').onclick = () => openLeaderboard(isSurv ? 'survival' : 'xp');
     $('#res-play-again').onclick = () => {
       if (isSurv) startSurvivalMode();
       else openPracticeSetup('all');
@@ -1198,6 +1271,7 @@
 
     const score10 = ((correct / total) * 10).toFixed(2);
     const numScore = Number(score10);
+    if (numScore > (state.bestExam || 0)) state.bestExam = numScore;
     const grade = numScore >= 8.5 ? 'A' : numScore >= 8.0 ? 'B+' : numScore >= 7.0 ? 'B' : numScore >= 6.5 ? 'C+' : numScore >= 5.5 ? 'C' : numScore >= 4.0 ? 'D' : 'F';
     const usedSec = examState.totalSeconds - Math.max(0, examState.leftSeconds);
     const usedStr = `${Math.floor(usedSec / 60)}p ${usedSec % 60}s`;
@@ -1251,6 +1325,7 @@
     $('#result-actions').innerHTML = `
       ${wrongQs.length > 0 ? `<button class="primary-btn" id="res-exam-wrong">🎯 Ôn ngay ${wrongQs.length} câu làm sai</button>` : ''}
       ${weakestCh && lowestPct < 85 ? `<button class="secondary-btn" id="res-weak-ch">📚 Luyện ${weakestCh.short} (yếu nhất: ${lowestPct}%)</button>` : ''}
+      <button class="secondary-btn" id="res-exam-lb">🏆 Xem Bảng Vàng</button>
       <button class="secondary-btn" id="res-new-exam">📝 Thi đề mới</button>
       <button class="secondary-btn" id="res-home-btn">🏠 Trang chủ</button>
     `;
@@ -1260,6 +1335,7 @@
     if ($('#res-weak-ch')) {
       $('#res-weak-ch').onclick = () => openPracticeSetup(weakestCh.id);
     }
+    $('#res-exam-lb').onclick = () => openLeaderboard('exam');
     $('#res-new-exam').onclick = () => openExamSetup();
     $('#res-home-btn').onclick = () => showView('home');
 
@@ -1411,6 +1487,167 @@
     }
     fcState.index++;
     renderFlashcard();
+  }
+
+  // ==================== ANONYMOUS PROFILE & LEADERBOARD ====================
+  let activeLbTab = 'xp';
+  let selectedProfileAvatar = '🦊';
+
+  function openProfileModal() {
+    const prof = state.profile;
+    selectedProfileAvatar = prof.avatar || '🦊';
+    $('#prof-preview-avatar').textContent = selectedProfileAvatar;
+    $('#prof-code').textContent = `#${prof.code}`;
+    $('#prof-nickname-input').value = prof.nickname;
+
+    const avatars = LB ? LB.AVATARS : ['🦊', '🦉', '🐼', '🐱', '🦁', '🐸'];
+    $('#prof-avatar-grid').innerHTML = avatars.map((av) => `
+      <button type="button" class="avatar-opt ${av === selectedProfileAvatar ? 'selected' : ''}" data-av="${av}">${av}</button>
+    `).join('');
+    $$('[data-av]').forEach((b) => {
+      b.onclick = () => {
+        selectedProfileAvatar = b.dataset.av;
+        $('#prof-preview-avatar').textContent = selectedProfileAvatar;
+        $$('[data-av]').forEach((x) => x.classList.toggle('selected', x.dataset.av === selectedProfileAvatar));
+      };
+    });
+
+    renderProfileSwitchList();
+    $('#profile-modal').classList.remove('hidden');
+  }
+
+  function closeProfileModal() {
+    $('#profile-modal').classList.add('hidden');
+  }
+
+  function renderProfileSwitchList() {
+    if (!LB) return;
+    const profiles = LB.getLocalProfilesList();
+    $('#prof-switch-list').innerHTML = profiles.map((p) => {
+      const isActive = p.uid === state.profile.uid;
+      return `
+        <button type="button" class="prof-switch-item ${isActive ? 'active' : ''}" data-switch-uid="${p.uid}">
+          <span>${p.avatar} <strong>${escapeHtml(p.nickname)}</strong></span>
+          <span style="color:var(--text-muted);font-size:12px">${p.xp} XP ${isActive ? '• Đang dùng' : '→ Chọn'}</span>
+        </button>
+      `;
+    }).join('');
+    $$('[data-switch-uid]').forEach((b) => {
+      b.onclick = () => {
+        const uid = b.dataset.switchUid;
+        if (uid === state.profile.uid) return;
+        state = loadState(uid);
+        localStorage.setItem(ACTIVE_UID_KEY, uid);
+        applyTheme();
+        updateTopbarHUD();
+        renderHome();
+        closeProfileModal();
+        showToast(`🎭 Đã chuyển sang tài khoản: ${state.profile.avatar} ${state.profile.nickname}`);
+      };
+    });
+  }
+
+  function openLeaderboard(tab = 'xp') {
+    activeLbTab = tab;
+    syncProfileToLeaderboard();
+    showView('leaderboard');
+    renderLeaderboard();
+  }
+
+  async function renderLeaderboard() {
+    $$('[data-lbtab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.lbtab === activeLbTab);
+      b.onclick = () => {
+        activeLbTab = b.dataset.lbtab;
+        renderLeaderboard();
+      };
+    });
+
+    const includeBots = $('#lb-show-bots').checked;
+    const res = LB ? await LB.fetchRankings(activeLbTab, includeBots) : { mode: 'local', rows: [] };
+    const isCloud = res.mode === 'cloud';
+
+    const pill = $('#lb-mode-pill');
+    pill.classList.toggle('is-cloud', isCloud);
+    pill.textContent = isCloud
+      ? '🌐 Bảng Xếp Hạng Online Real-time (Toàn lớp)'
+      : '💻 Bảng xếp hạng cục bộ (Sẵn sàng nối Firebase để đồng bộ toàn lớp)';
+    $('#lb-bots-toggle-wrap').classList.toggle('hidden', isCloud);
+
+    const myUid = (isCloud && LB.getCloudUid()) ? LB.getCloudUid() : state.profile.uid;
+    const formatMetric = (row) => {
+      if (activeLbTab === 'survival') return `${(Number(row.bestSurvival) || 0).toLocaleString()} điểm`;
+      if (activeLbTab === 'exam') return `${(Number(row.bestExam) || 0).toFixed(2)} / 10`;
+      return `${(Number(row.xp) || 0).toLocaleString()} XP`;
+    };
+
+    const myIdx = res.rows.findIndex((r) => r.uid === myUid);
+    const myRow = myIdx >= 0 ? res.rows[myIdx] : {
+      avatar: state.profile.avatar,
+      nickname: state.profile.nickname,
+      xp: state.xp,
+      mastered: countMastered(),
+      bestSurvival: state.bestSurvival,
+      bestExam: state.bestExam || 0,
+    };
+
+    $('#lb-my-banner').innerHTML = `
+      <div class="lb-my-left">
+        <span class="lb-my-rank">${myIdx >= 0 ? `#${myIdx + 1}` : '—'}</span>
+        <span style="font-size:32px">${myRow.avatar}</span>
+        <div>
+          <strong style="font-size:15px">${escapeHtml(myRow.nickname)} <span class="lb-me-tag">Bạn</span></strong>
+          <div style="font-size:12px;color:var(--text-muted)">Đã thuộc ${myRow.mastered}/300 câu • ${getRank(myRow.xp).icon} ${getRank(myRow.xp).name}</div>
+        </div>
+      </div>
+      <div class="lb-my-score">${formatMetric(myRow)}</div>
+    `;
+
+    // Podium Top 3
+    const medals = ['🥇', '🥈', '🥉'];
+    const top3 = res.rows.slice(0, 3);
+    $('#lb-podium').innerHTML = top3.map((r, i) => `
+      <div class="podium-slot rank-${i + 1}">
+        <div class="podium-medal">${medals[i]}</div>
+        <div class="podium-avatar">${r.avatar || '🦊'}</div>
+        <div class="podium-name">
+          ${escapeHtml(r.nickname)}
+          ${r.uid === myUid ? '<span class="lb-me-tag">Bạn</span>' : ''}
+          ${r.isBot ? '<span class="lb-bot-tag">Mẫu</span>' : ''}
+        </div>
+        <div class="podium-val">${formatMetric(r)}</div>
+        <div class="podium-sub">Thuộc ${r.mastered || 0}/300 câu</div>
+      </div>
+    `).join('');
+
+    // Remaining Ranked List
+    const rest = res.rows.slice(3);
+    if (rest.length === 0) {
+      $('#lb-table').innerHTML = res.rows.length <= 3
+        ? `<p style="text-align:center;color:var(--text-muted);font-size:13px;padding:12px">Bật "Hiện đối thủ mẫu" hoặc mời bạn bè tạo tài khoản ẩn danh để cùng đua Top!</p>`
+        : '';
+    } else {
+      $('#lb-table').innerHTML = rest.map((r, i) => {
+        const pos = i + 4;
+        const isMe = r.uid === myUid;
+        const rk = getRank(r.xp || 0);
+        return `
+          <div class="lb-row ${isMe ? 'is-me' : ''}">
+            <span class="lb-pos">#${pos}</span>
+            <span class="lb-av">${r.avatar || '🦊'}</span>
+            <div class="lb-user">
+              <strong>
+                ${escapeHtml(r.nickname)}
+                ${isMe ? '<span class="lb-me-tag">Bạn</span>' : ''}
+                ${r.isBot ? '<span class="lb-bot-tag">Mẫu</span>' : ''}
+              </strong>
+              <small>${rk.icon} ${rk.name} • Đã thuộc ${r.mastered || 0}/300 câu</small>
+            </div>
+            <span class="lb-metric">${formatMetric(r)}</span>
+          </div>
+        `;
+      }).join('');
+    }
   }
 
   // ==================== EXAM TIPS & MNEMONICS VIEW ====================
@@ -1800,6 +2037,39 @@
   function bindEvents() {
     $('#btn-home').onclick = () => showView('home');
     $$('[data-go="home"]').forEach((b) => (b.onclick = () => showView('home')));
+    $('#rank-pill').onclick = openProfileModal;
+    $('#btn-hero-profile').onclick = openProfileModal;
+    $('#btn-lb-edit-profile').onclick = openProfileModal;
+    $('#btn-close-profile').onclick = closeProfileModal;
+    $('#profile-modal').onclick = (e) => { if (e.target === $('#profile-modal')) closeProfileModal(); };
+    $('#btn-random-nick').onclick = () => {
+      if (LB) $('#prof-nickname-input').value = LB.generateRandomName();
+    };
+    $('#btn-save-profile').onclick = () => {
+      const name = $('#prof-nickname-input').value.trim();
+      if (!name) { showToast('Vui lòng nhập biệt danh!'); return; }
+      state.profile.nickname = name.slice(0, 28);
+      state.profile.avatar = selectedProfileAvatar;
+      saveState();
+      closeProfileModal();
+      if (currentView === 'leaderboard') renderLeaderboard();
+      showToast(`✅ Đã cập nhật hồ sơ: ${state.profile.avatar} ${state.profile.nickname}`);
+    };
+    $('#btn-new-anon-account').onclick = () => {
+      if (!confirm('Tạo một tài khoản ẩn danh mới hoàn toàn (0 XP) để người khác cùng chơi trên máy này? Tài khoản hiện tại vẫn được lưu lại để chuyển đổi bất cứ lúc nào.')) return;
+      const keepTheme = state.settings.theme;
+      state = defaultState();
+      state.settings.theme = keepTheme;
+      saveState();
+      applyTheme();
+      renderHome();
+      openProfileModal();
+      showToast(`🎭 Đã tạo tài khoản ẩn danh mới: ${state.profile.avatar} ${state.profile.nickname}`);
+    };
+
+    $('#btn-leaderboard-nav').onclick = () => openLeaderboard('xp');
+    $('#btn-open-leaderboard').onclick = () => openLeaderboard('xp');
+    $('#lb-show-bots').onchange = () => renderLeaderboard();
     $('#btn-tips-nav').onclick = () => openTips('mnemonics');
     $('#btn-open-tips').onclick = () => openTips('mnemonics');
     $('#btn-mindmap-nav').onclick = () => openMindmaps(1);
@@ -1982,19 +2252,24 @@
     };
 
     $('#btn-reset-data').onclick = () => {
-      if (!confirm('Xóa toàn bộ XP, kỷ lục và tiến độ học 300 câu? Hành động này không thể hoàn tác!')) return;
+      if (!confirm('Xóa toàn bộ XP, kỷ lục và tiến độ học 300 câu của tài khoản ẩn danh hiện tại?')) return;
       const keepTheme = state.settings.theme;
-      state = defaultState();
+      const keepProfile = state.profile;
+      state = defaultState(keepProfile);
       state.settings.theme = keepTheme;
       saveState();
       renderHome();
       closeSettings();
-      showToast('🗑️ Đã đặt lại toàn bộ tiến độ!');
+      showToast('🗑️ Đã đặt lại tiến độ của tài khoản hiện tại!');
     };
 
     // Global Keyboard Shortcuts
     document.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+      if (!$('#profile-modal').classList.contains('hidden')) {
+        if (e.key === 'Escape') closeProfileModal();
+        return;
+      }
       if (!$('#settings-modal').classList.contains('hidden')) {
         if (e.key === 'Escape') closeSettings();
         return;
@@ -2047,7 +2322,16 @@
     applyTheme();
     updateTopbarHUD();
     bindEvents();
+    syncProfileToLeaderboard();
     renderHome();
+    if (LB) {
+      LB.initCloudIfConfigured().then((info) => {
+        if (info && info.mode === 'cloud') {
+          syncProfileToLeaderboard();
+          if (currentView === 'leaderboard') renderLeaderboard();
+        }
+      });
+    }
   }
 
   init();

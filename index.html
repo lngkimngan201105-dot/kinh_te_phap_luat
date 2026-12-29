@@ -25,17 +25,18 @@
       </button>
 
       <div class="topbar-right">
-        <div class="rank-pill" id="rank-pill" title="Cấp bậc & Điểm kinh nghiệm">
-          <span class="rank-icon" id="hud-rank-icon">🎓</span>
+        <button class="rank-pill" id="rank-pill" title="Hồ sơ ẩn danh & Đổi biệt danh">
+          <span class="rank-icon" id="hud-rank-icon">🦊</span>
           <div class="rank-info">
             <div class="rank-row">
-              <span class="rank-name" id="hud-rank-name">Tân Binh</span>
+              <span class="rank-name" id="hud-rank-name">Ẩn danh</span>
               <span class="rank-xp" id="hud-xp">0 XP</span>
             </div>
             <div class="rank-bar"><div class="rank-bar-fill" id="hud-xp-fill"></div></div>
           </div>
-        </div>
+        </button>
 
+        <button class="icon-btn" id="btn-leaderboard-nav" title="Bảng Xếp Hạng ẩn danh">🏆</button>
         <button class="icon-btn" id="btn-tips-nav" title="Mẹo làm trắc nghiệm & Thần chú ghi nhớ">💡</button>
         <button class="icon-btn" id="btn-mindmap-nav" title="Sơ đồ hình ảnh 6 chương">🗺️</button>
         <button class="icon-btn" id="btn-bank-nav" title="Sổ tay tra cứu 300 câu">📚</button>
@@ -69,12 +70,20 @@
 
         <div class="hero-content">
           <div class="hero-meta">
-            <span class="badge-pill">🎯 300 câu trắc nghiệm • 6 chương</span>
+            <div class="hero-badges-row">
+              <span class="badge-pill">🎯 300 câu • 6 chương</span>
+              <button class="anon-badge-btn" id="btn-hero-profile" title="Bấm để đổi biệt danh ẩn danh">
+                <span id="hero-anon-avatar">🦊</span>
+                <span id="hero-anon-name">Ẩn danh</span>
+                <small>✎</small>
+              </button>
+            </div>
             <h1>Học nhanh — Nhớ sâu<br/>Kinh tế Chính trị Mác - Lênin</h1>
             <div class="hero-quick-pills">
-              <button class="hero-pill-btn" id="btn-open-tips">💡 Mẹo thi & Thần chú nhớ nhanh</button>
+              <button class="hero-pill-btn" id="btn-open-leaderboard">🏆 Bảng Xếp Hạng</button>
+              <button class="hero-pill-btn hero-pill-ghost" id="btn-open-tips">💡 Mẹo thi & Thần chú</button>
               <button class="hero-pill-btn hero-pill-ghost" id="btn-open-mindmap">🗺️ Sơ đồ 6 Chương</button>
-              <button class="hero-pill-btn hero-pill-ghost" id="btn-open-bank-hero">📚 Tra cứu 300 câu</button>
+              <button class="hero-pill-btn hero-pill-ghost" id="btn-open-bank-hero">📚 Tra cứu</button>
             </div>
           </div>
 
@@ -401,6 +410,35 @@
       </div>
     </section>
 
+    <!-- ==================== VIEW: LEADERBOARD ==================== -->
+    <section id="view-leaderboard" class="view">
+      <div class="panel-card">
+        <div class="panel-header">
+          <button class="back-btn" data-go="home">← Trang chủ</button>
+          <h2>🏆 Bảng Xếp Hạng Ẩn Danh</h2>
+          <button class="secondary-btn sm-btn" id="btn-lb-edit-profile">🎭 Đổi biệt danh</button>
+        </div>
+
+        <div class="lb-status-bar" id="lb-status-bar">
+          <span class="lb-mode-pill" id="lb-mode-pill">💻 Chế độ Cục bộ (Sẵn sàng nối Firebase)</span>
+          <label class="toggle-chip" id="lb-bots-toggle-wrap">
+            <input type="checkbox" id="lb-show-bots" checked />
+            <span>🤖 Hiện đối thủ mẫu để leo rank</span>
+          </label>
+        </div>
+
+        <div class="mm-tabs" id="lb-tabs">
+          <button class="mm-tab active" data-lbtab="xp">🌟 Cao Thủ XP</button>
+          <button class="mm-tab" data-lbtab="survival">🔥 Vua Sinh Tồn</button>
+          <button class="mm-tab" data-lbtab="exam">📝 Bảng Vàng Thi Thử</button>
+        </div>
+
+        <div class="lb-my-banner" id="lb-my-banner"></div>
+        <div class="lb-podium" id="lb-podium"></div>
+        <div class="lb-table" id="lb-table"></div>
+      </div>
+    </section>
+
     <!-- ==================== VIEW: EXAM TIPS & MNEMONICS ==================== -->
     <section id="view-tips" class="view">
       <div class="panel-card">
@@ -487,6 +525,52 @@
     </section>
   </main>
 
+  <!-- ==================== ANONYMOUS PROFILE MODAL ==================== -->
+  <div class="modal-overlay hidden" id="profile-modal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>🎭 Tài Khoản Ẩn Danh Của Bạn</h3>
+        <button class="icon-btn" id="btn-close-profile">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="profile-preview">
+          <div class="profile-big-avatar" id="prof-preview-avatar">🦊</div>
+          <div>
+            <div class="profile-code-pill">Mã ẩn danh: <strong id="prof-code">#KT-0000</strong></div>
+            <small style="color:var(--text-muted)">Không cần email hay mật khẩu — danh tính hoàn toàn ẩn danh trên bảng xếp hạng.</small>
+          </div>
+        </div>
+
+        <div class="setup-group" style="margin-top:16px">
+          <label class="group-lbl">Biệt danh hiển thị trên Bảng Xếp Hạng</label>
+          <div class="nick-input-row">
+            <input type="text" id="prof-nickname-input" class="search-input" style="padding-left:14px" maxlength="28" placeholder="Nhập biệt danh ẩn danh..." />
+            <button class="secondary-btn sm-btn" id="btn-random-nick" title="Sinh biệt danh ngẫu nhiên">🎲 Ngẫu nhiên</button>
+          </div>
+        </div>
+
+        <div class="setup-group">
+          <label class="group-lbl">Chọn biểu tượng đại diện</label>
+          <div class="avatar-grid" id="prof-avatar-grid"></div>
+        </div>
+
+        <div class="setup-footer" style="margin-top:14px">
+          <button class="primary-btn" id="btn-save-profile" style="width:100%">💾 Lưu hồ sơ ẩn danh</button>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="profile-switch-section">
+          <div class="prof-switch-head">
+            <strong>👥 Chơi chung máy với bạn bè?</strong>
+            <button class="secondary-btn sm-btn" id="btn-new-anon-account">+ Tài khoản ẩn danh mới</button>
+          </div>
+          <div class="prof-switch-list" id="prof-switch-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== SETTINGS MODAL ==================== -->
   <div class="modal-overlay hidden" id="settings-modal">
     <div class="modal-box">
@@ -555,6 +639,7 @@
 
   <script src="questions.js"></script>
   <script src="visuals.js"></script>
+  <script src="leaderboard.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
